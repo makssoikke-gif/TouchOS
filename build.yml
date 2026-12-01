@@ -1,0 +1,42 @@
+name: Build firmware
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+env:
+  TZ: Europe/Helsinki          # start time of the on-device clock = build time in this time zone
+
+jobs:
+  host-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Simulator build + logic tests + input fuzzing (ASAN/UBSAN)
+        run: |
+          ./sim/build.sh
+          ./sim/test_logic_main.sh
+          mkdir -p out && ./build/sim out
+          ./build/sim fuzz 2
+
+  firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake gcc-arm-none-eabi libnewlib-arm-none-eabi build-essential
+      - name: Pico SDK
+        run: git clone --depth 1 --branch 2.1.1 https://github.com/raspberrypi/pico-sdk "$HOME/pico-sdk"
+      - name: Build
+        run: |
+          export PICO_SDK_PATH="$HOME/pico-sdk"
+          cmake -B build-fw -S .
+          cmake --build build-fw -j"$(nproc)"
+          arm-none-eabi-size build-fw/touchos.elf
+      - uses: actions/upload-artifact@v4
+        with:
+          name: touchos-uf2
+          path: build-fw/touchos.uf2
